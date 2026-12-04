@@ -4,6 +4,8 @@
   POST /api/v2/dora/deployments   the Datadog list contract from the public OpenAPI spec: body
                                   data.attributes{from,to,limit,query,sort}, limit default 10 and maximum 1000,
                                   no cursor. Serves the events in the fixture file.
+  POST /logs/v1/singles[/failafter/N]   a Coralogix stand-in: accepts a singles array, logs how many entries and
+                                  their timestamp; with /failafter/N it answers 400 from the N+1th request on.
   GET  /repos/...                 a GitHub stand-in that answers rate-limit errors before it answers 200:
                                   /repos/rl/secondary/...  -> 403 + Retry-After: 2, then 200
                                   /repos/rl/primary/...    -> 403 + X-RateLimit-Remaining: 0 + reset in 3 s, then 200
@@ -39,7 +41,16 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0) or 0)) or b"{}")
+        if self.path.startswith("/logs/v1/singles"):
+            n = HITS["cx"] = HITS.get("cx", 0) + 1
+            limit = int(self.path.rsplit("/", 1)[1]) if "/failafter/" in self.path else None
+            if limit is not None and n > limit:
+                log("CX request %d -> 400" % n)
+                return self.reply(400, {"error": "mock failure"})
+            log("CX request %d -> 200 entries=%d ts=%s ids=%s" % (n, len(body), body[0].get("timestamp"),
+                ",".join(sorted({json.loads(e["text"])["dora"]["backfill_id"] for e in body}))))
+            return self.reply(200, {})
         if self.path != "/api/v2/dora/deployments":
             return self.reply(404, {"errors": ["not found"]})
         if not self.headers.get("DD-API-KEY") or not self.headers.get("DD-APPLICATION-KEY"):

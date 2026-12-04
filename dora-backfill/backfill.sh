@@ -97,6 +97,7 @@ fi
 [[ -n "${GH_TOKEN:-}" ]] || note "GH_TOKEN is not set: GitHub allows only 60 requests an hour without a token"
 
 # ISO 8601 (Z, numeric offset, optional fractional seconds) -> epoch seconds. Shared by every jq call.
+# shellcheck disable=SC2016  # a jq program, not a shell expression
 JQ_TIME='def to_epoch:
   if . == null or . == "" then null
   elif type == "number" then (if . > 100000000000 then (. / 1000 | floor) else floor end)
